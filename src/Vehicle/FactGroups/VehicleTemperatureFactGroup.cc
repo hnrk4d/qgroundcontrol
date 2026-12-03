@@ -33,6 +33,9 @@ void VehicleTemperatureFactGroup::handleMessage(Vehicle *vehicle, const mavlink_
     case MAVLINK_MSG_ID_HIGH_LATENCY2:
         _handleHighLatency2(message);
         break;
+    case MAVLINK_MSG_ID_NAMED_VALUE_FLOAT:
+        _handleNamedValueFloat(message);
+        break;
     default:
         break;
     }
@@ -54,6 +57,20 @@ void VehicleTemperatureFactGroup::_handleHighLatency2(const mavlink_message_t &m
     mavlink_msg_high_latency2_decode(&message, &highLatency2);
 
     temperature1()->setRawValue(highLatency2.temperature_air);
+
+    _setTelemetryAvailable(true);
+}
+
+//#HB
+void VehicleTemperatureFactGroup::_handleNamedValueFloat(const mavlink_message_t &message)
+{
+    mavlink_named_value_float_t namedValueFloat{};
+    mavlink_msg_named_value_float_decode(&message, &namedValueFloat);
+
+    //qDebug() << "!!!!!!!!!!!!!!!" << namedValueFloat.name;
+    if(QString(namedValueFloat.name).contains("temp", Qt::CaseInsensitive)) {
+        temperature3()->setRawValue(namedValueFloat.value);
+    }
 
     _setTelemetryAvailable(true);
 }

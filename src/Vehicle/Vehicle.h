@@ -854,6 +854,21 @@ private slots:
     void _orbitTelemetryTimeout             ();
     void _updateFlightTime                  ();
     void _gotProgressUpdate                 (float progressValue);
+    void _gimbalTimerEvent                  ();
+
+protected:
+    //#GIMBAL additions related to the key based Gimbal control
+    enum {
+        GIMBAL_YAW = 0x01,
+        GIMBAL_PITCH = 0x02,
+        GIMBAL_ZOOM = 0x40
+    }; //bit masks for gimbal actions
+    static const int sGimbalComputeInterval = 1000;
+    unsigned int _gimbal_action_mask{0};
+    std::array<float, 2> pitchYawRate{};
+    std::array<float, 2> pitchYawRateCur{};
+    QTimer *gimbalTimer {};
+    bool eventFilter(QObject *obj, QEvent *event) override;
 
 private:
     void _activeVehicleChanged          (Vehicle* newActiveVehicle);

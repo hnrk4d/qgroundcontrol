@@ -235,6 +235,11 @@ ApplicationWindow {
         mainWindow.close()
     }
 
+    //#GIMBAL
+    readonly property string visibleMainView:
+    toolDrawer.visible ? toolDrawer.toolTitle
+                       : flyView.visible ? "inFlyView" : "notInFlyView"
+
     // Check for things which should prevent the app from closing
     //  Returns true if it is OK to close
     readonly property int _skipUnsavedMissionCheckMask: 0x01

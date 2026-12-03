@@ -25,6 +25,7 @@ private:
     void _handleScaledPressure3(const mavlink_message_t &message);
     void _handleHighLatency(const mavlink_message_t &message);
     void _handleHighLatency2(const mavlink_message_t &message);
+    void _handleNamedValueFloat(const mavlink_message_t &message);
 
     Fact _temperature1Fact = Fact(0, QStringLiteral("temperature1"), FactMetaData::valueTypeDouble);
     Fact _temperature2Fact = Fact(0, QStringLiteral("temperature2"), FactMetaData::valueTypeDouble);

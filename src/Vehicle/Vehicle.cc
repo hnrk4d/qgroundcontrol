@@ -84,6 +84,7 @@
 #endif
 
 #include <QtCore/QDateTime>
+#include <QQuickWindow>
 
 QGC_LOGGING_CATEGORY(VehicleLog, "Vehicle.Vehicle")
 
@@ -383,6 +384,11 @@ void Vehicle::_commonInit(LinkInterface* link)
     _vehicleSupports = new VehicleSupports(this);
 
     _createCameraManager();
+
+    //#GIMBAL
+    gimbalTimer = new QTimer(this);
+    gimbalTimer->setInterval(1000);
+    qgcApp()->installEventFilter(this);
 }
 
 Vehicle::~Vehicle()
@@ -3571,3 +3577,129 @@ void Vehicle::setEventsMetadata(uint8_t compid, const QString &metadataJsonFileN
 }
 
 /*---------------------------------------------------------------------------*/
+
+//#GIMBAL event filter to grab key events for the Gimbal control for Siyi A8 Mini
+bool Vehicle::eventFilter(QObject *obj, QEvent *event) {
+    static const float deg_per_sec = 20.0f;
+    if (_isActiveVehicle && isInitialConnectComplete() && _gimbalController->activeGimbal() && _gimbalController->activeGimbal()->gimbalHaveControl()) {
+        bool keyControlIsActive = false;
+        QQuickWindow *window = qgcApp()->mainRootWindow();
+        if (window) {
+            const QString visibleView =
+                window->property("visibleMainView").toString();
+            keyControlIsActive = (visibleView.compare("inFlyView") == 0);
+        }
+
+        if (event->type() == QEvent::KeyPress) {
+            QKeyEvent *keyEvent = static_cast<QKeyEvent *>(event);
+            if(keyControlIsActive) {
+                if(!keyEvent->isAutoRepeat()) {
+                    switch (keyEvent->key()) {
+                        case Qt::Key_Left :
+                        case Qt::Key_Right :
+                            if(!(_gimbal_action_mask & Vehicle::GIMBAL_YAW)) {
+                                pitchYawRate[1] = qDegreesToRadians((keyEvent->key()==Qt::Key_Right)?deg_per_sec:-deg_per_sec);
+                                _gimbal_action_mask |= Vehicle::GIMBAL_YAW;
+                                _gimbalTimerEvent();
+                                gimbalTimer->start(); //restart
+                            }
+                            break;
+                        case Qt::Key_Up :
+                        case Qt::Key_Down :
+                            if(!(_gimbal_action_mask & Vehicle::GIMBAL_PITCH)) {
+                                pitchYawRate[0] = qDegreesToRadians((keyEvent->key()==Qt::Key_Up)?deg_per_sec:-deg_per_sec);
+                                _gimbal_action_mask |= Vehicle::GIMBAL_PITCH;
+                                _gimbalTimerEvent();
+                                gimbalTimer->start(); //restart
+                            }
+                            break;
+                            /*case Qt::Key_PageUp :
+                                break;
+                            case Qt::Key_PageDown :
+                                break;*/
+                    }
+                }
+            }
+        }
+        if (event->type() == QEvent::KeyRelease) {
+            QKeyEvent *keyEvent = static_cast<QKeyEvent *>(event);
+            if(keyControlIsActive) {
+                if(!keyEvent->isAutoRepeat()) {
+                    switch (keyEvent->key()) {
+                        case Qt::Key_Left :
+                        case Qt::Key_Right :
+                            if(_gimbal_action_mask & Vehicle::GIMBAL_YAW) {
+                                _gimbal_action_mask &= ~Vehicle::GIMBAL_YAW;
+                                pitchYawRate[1] = 0;
+                                _gimbalTimerEvent();
+                                gimbalTimer->start(); //restart
+                            }
+                            break;
+                        case Qt::Key_Up :
+                        case Qt::Key_Down :
+                            if(_gimbal_action_mask & Vehicle::GIMBAL_PITCH) {
+                                _gimbal_action_mask &= ~Vehicle::GIMBAL_PITCH;
+                                pitchYawRate[0] = 0;
+                                _gimbalTimerEvent();
+                                gimbalTimer->start(); //restart
+                            }
+                            break;
+                            //case Qt::Key_PageUp :
+                            //case Qt::Key_PageDown :
+                            //  break;
+                    }
+                }
+            }
+        }
+    }
+    // standard event processing
+    return QObject::eventFilter(obj, event);
+}
+
+void Vehicle::_gimbalTimerEvent() {
+    SharedLinkInterfacePtr sharedLink = vehicleLinkManager()->primaryLink().lock();
+    if(_gimbal_action_mask == 0 && pitchYawRate[0] != pitchYawRateCur[0] && pitchYawRate[1] != pitchYawRateCur[1]) {
+        //stop the gimbal, but do it only once
+        mavlink_message_t msg;
+
+        mavlink_msg_gimbal_manager_set_manual_control_pack_chan(
+            MAVLinkProtocol::instance()->getSystemId(),
+            MAVLinkProtocol::getComponentId(),
+            sharedLink->mavlinkChannel(),
+            &msg,
+            id(),
+            static_cast<uint8_t>(_gimbalController->activeGimbal()->managerCompid()->rawValue().toUInt()),
+            0,
+            static_cast<uint8_t>(_gimbalController->activeGimbal()->deviceId()->rawValue().toUInt()),
+            NAN,
+            NAN,
+            0,
+            0
+            );
+        sendMessageOnLinkThreadSafe(sharedLink.get(), msg);
+        pitchYawRateCur = pitchYawRate;
+    }
+    else if(_gimbal_action_mask != 0) {
+        //set gimbal rate in regular intervals
+        const unsigned flags = GIMBAL_MANAGER_FLAGS_ROLL_LOCK
+                               | GIMBAL_MANAGER_FLAGS_YAW_IN_VEHICLE_FRAME;
+        mavlink_message_t msg;
+
+        mavlink_msg_gimbal_manager_set_manual_control_pack_chan(
+            MAVLinkProtocol::instance()->getSystemId(),
+            MAVLinkProtocol::getComponentId(),
+            sharedLink->mavlinkChannel(),
+            &msg,
+            id(),
+            static_cast<uint8_t>(_gimbalController->activeGimbal()->managerCompid()->rawValue().toUInt()),
+            flags,
+            static_cast<uint8_t>(_gimbalController->activeGimbal()->deviceId()->rawValue().toUInt()),
+            NAN,
+            NAN,
+            pitchYawRate[0],
+            pitchYawRate[1]
+            );
+        sendMessageOnLinkThreadSafe(sharedLink.get(), msg);
+        pitchYawRateCur = pitchYawRate;
+    }
+}
